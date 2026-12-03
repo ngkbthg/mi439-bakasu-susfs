@@ -1,0 +1,26 @@
+--- a/fs/proc/cmdline.c
++++ b/fs/proc/cmdline.c
+@@ -5,5 +5,11 @@
+ #include <linux/seq_file.h>
+ #include <asm/setup.h>
++#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
++#include <linux/jump_label.h>
++extern struct static_key_false susfs_is_fake_cmdline_or_bootconfig_buffer_set;
++extern void susfs_spoof_cmdline_or_bootconfig(struct seq_file *m);
++#endif
+ #ifdef CONFIG_PROC_CMDLINE_APPEND_ANDROID_FSTAB_SUFFIX
+ #include <linux/of.h>
+ #endif
+@@ -66,6 +72,12 @@
+ 
+ static int cmdline_proc_show(struct seq_file *m, void *v)
+ {
++#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
++	if (static_branch_likely(&susfs_is_fake_cmdline_or_bootconfig_buffer_set)) {
++		susfs_spoof_cmdline_or_bootconfig(m);
++		return 0;
++	}
++#endif
+ 	seq_puts(m, proc_command_line);
+ 	seq_putc(m, '\n');
+ 	return 0;

@@ -53,16 +53,18 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/kernel"
           curl -fsSL "$SUSFS_PATCH_URL" -o "$RUNNER_TEMP/susfs.patch"
-          if ! git apply --check "$RUNNER_TEMP/susfs.patch"; then
-            echo "=== Strict git apply failed, trying 3-way / fuzz with patch -p1 ==="
-            patch -p1 --no-backup-if-mismatch -N < "$RUNNER_TEMP/susfs.patch" || {
-              echo "=== Failed hunks (.rej) ==="
-              find . -name '*.rej' -exec head -n 80 {} +
-              exit 1
-            }
-          else
-            git apply "$RUNNER_TEMP/susfs.patch"
-          fi
+          python3 -c '
+          import re
+          p = open("'"$RUNNER_TEMP"'/susfs.patch").read()
+          p = re.sub(r"diff --git a/fs/proc/cmdline\.c b/fs/proc/cmdline\.c\n.*?(?=diff --git |\Z)", "", p, flags=re.S)
+          open("'"$RUNNER_TEMP"'/susfs-filtered.patch", "w").write(p)
+          '
+          patch -p1 --no-backup-if-mismatch -N < "$RUNNER_TEMP/susfs-filtered.patch" || {
+            echo "=== Failed hunks (.rej) ==="
+            find . -name '*.rej' -exec head -n 80 {} +
+            exit 1
+          }
+          git apply "$GITHUB_WORKSPACE/patches/mi439-susfs-cmdline.patch"
 
       - name: Configure kernel (mi439 + BakaSU + SUSFS)
         run: |
