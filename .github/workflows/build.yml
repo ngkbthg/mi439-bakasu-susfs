@@ -48,6 +48,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/kernel"
           curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s "$BAKASU_REF"
+          sed -i 's/\$(CLANG_FLAGS)/--target=aarch64-linux-gnu/g' KernelSU/kernel/tools/code_generation/preinit_runner/preinit_runner.mk
 
       - name: Apply SUSFS 4.19 patch
         run: |
@@ -95,7 +96,6 @@ jobs:
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            CLANG_FLAGS="--target=aarch64-linux-gnu" \
             DTC_EXT=/usr/bin/dtc \
             Image.gz-dtb
           file out/drivers/kernelsu/preinit/runner.elf | grep -q "ARM aarch64"
