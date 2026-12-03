@@ -96,7 +96,7 @@ jobs:
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            DTC_EXT=/usr/bin/dtc \
+            DTC_EXT="/usr/bin/dtc -f" \
             Image.gz-dtb
           file out/drivers/kernelsu/preinit/runner.elf | grep -q "ARM aarch64"
 
