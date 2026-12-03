@@ -1,0 +1,117 @@
+name: Build Mi439 BakaSU + SUSFS Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: "LineageOS msm8937 kernel branch"
+        required: false
+        default: "lineage-24.0"
+      bakasu_ref:
+        description: "BakaSU git ref (branch/tag/commit)"
+        required: false
+        default: "main"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      KERNEL_REPO: https://github.com/LineageOS/android_kernel_xiaomi_msm8937.git
+      KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
+      BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+      SUSFS_PATCH_URL: https://raw.githubusercontent.com/fabiannabil1/susfs-4.19-nongki/main/patches/lge-sm8250-29902cf733dc/0002-susfs-v2.3.0-4.19.patch
+      CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r563880c.tar.gz
+
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl flex \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            git libelf-dev libssl-dev python3 tar unzip zip zstd
+
+      - name: Download AOSP Clang r563880c
+        run: |
+          mkdir -p "$RUNNER_TEMP/clang"
+          curl -fsSL "$CLANG_URL" | tar -xz -C "$RUNNER_TEMP/clang"
+          "$RUNNER_TEMP/clang/bin/clang" --version
+
+      - name: Clone kernel source (LineageOS/android_kernel_xiaomi_msm8937)
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$RUNNER_TEMP/kernel"
+
+      - name: Integrate BakaSU
+        run: |
+          cd "$RUNNER_TEMP/kernel"
+          curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s "$BAKASU_REF"
+
+      - name: Apply SUSFS 4.19 patch
+        run: |
+          cd "$RUNNER_TEMP/kernel"
+          curl -fsSL "$SUSFS_PATCH_URL" -o "$RUNNER_TEMP/susfs.patch"
+          if ! git apply --check "$RUNNER_TEMP/susfs.patch"; then
+            echo "=== Strict git apply failed, trying 3-way / fuzz with patch -p1 ==="
+            patch -p1 --no-backup-if-mismatch -N < "$RUNNER_TEMP/susfs.patch" || {
+              echo "=== Failed hunks (.rej) ==="
+              find . -name '*.rej' -exec head -n 80 {} +
+              exit 1
+            }
+          else
+            git apply "$RUNNER_TEMP/susfs.patch"
+          fi
+
+      - name: Configure kernel (mi439 + BakaSU + SUSFS)
+        run: |
+          cd "$RUNNER_TEMP/kernel"
+          export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            vendor/msm8937-perf_defconfig \
+            vendor/xiaomi/sdm439/mi439.config \
+            vendor/msm-clk.config \
+            vendor/feature/lineageos.config
+
+          ./scripts/kconfig/merge_config.sh -m -O out out/.config "$GITHUB_WORKSPACE/bakasu.config"
+
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            olddefconfig
+
+          echo "=== Verifying KSU/SUSFS config ==="
+          grep -E "CONFIG_KSU|CONFIG_KALLSYMS_ALL" out/.config
+
+      - name: Compile kernel
+        run: |
+          cd "$RUNNER_TEMP/kernel"
+          export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz-dtb
+
+      - name: Package AnyKernel3 flashable zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$RUNNER_TEMP/AnyKernel3"
+          rm -rf "$RUNNER_TEMP/AnyKernel3/.git" "$RUNNER_TEMP/AnyKernel3/README.md" \
+                 "$RUNNER_TEMP/AnyKernel3/modules" "$RUNNER_TEMP/AnyKernel3/patch" \
+                 "$RUNNER_TEMP/AnyKernel3/ramdisk"
+          cp "$GITHUB_WORKSPACE/anykernel/anykernel.sh" "$RUNNER_TEMP/AnyKernel3/anykernel.sh"
+          cp "$RUNNER_TEMP/kernel/out/arch/arm64/boot/Image.gz-dtb" "$RUNNER_TEMP/AnyKernel3/"
+          ZIP_NAME="Mi439-BakaSU-SUSFS-$(date +%Y%m%d-%H%M).zip"
+          cd "$RUNNER_TEMP/AnyKernel3"
+          zip -r9 "$GITHUB_WORKSPACE/$ZIP_NAME" . -x "*.git*"
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload flashable zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mi439-BakaSU-SUSFS-Kernel
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error
