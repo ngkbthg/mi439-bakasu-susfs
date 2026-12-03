@@ -1,6 +1,6 @@
 --- a/fs/proc/cmdline.c
 +++ b/fs/proc/cmdline.c
-@@ -5,5 +5,11 @@
+@@ -5,5 +5,10 @@
  #include <linux/seq_file.h>
  #include <asm/setup.h>
 +#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG

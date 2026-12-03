@@ -64,7 +64,7 @@ jobs:
             find . -name '*.rej' -exec head -n 80 {} +
             exit 1
           }
-          git apply "$GITHUB_WORKSPACE/patches/mi439-susfs-cmdline.patch"
+          patch -p1 --no-backup-if-mismatch -N < "$GITHUB_WORKSPACE/patches/mi439-susfs-cmdline.patch"
 
       - name: Configure kernel (mi439 + BakaSU + SUSFS)
         run: |
