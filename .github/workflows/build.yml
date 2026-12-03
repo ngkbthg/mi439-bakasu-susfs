@@ -83,6 +83,11 @@ jobs:
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             vendor/msm8937-perf_defconfig \
+            vendor/common.config \
+            vendor/debugfs.config \
+            vendor/feature/android-12.config \
+            vendor/feature/erofs.config \
+            vendor/feature/lmkd.config \
             vendor/xiaomi/sdm439/mi439.config \
             vendor/msm-clk.config \
             vendor/feature/lineageos.config
@@ -94,8 +99,12 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             olddefconfig
 
-          echo "=== Verifying KSU/SUSFS config ==="
-          grep -E "CONFIG_KSU|CONFIG_KALLSYMS_ALL" out/.config
+          echo "=== Verifying KSU/SUSFS & Mi439 hardware config ==="
+          grep -E "CONFIG_KSU|CONFIG_KALLSYMS_ALL|CONFIG_INPUT_TOUCHSCREEN|CONFIG_TOUCHSCREEN_.*_MI439|CONFIG_PRONTO_WLAN" out/.config
+          grep -q "CONFIG_INPUT_TOUCHSCREEN=y" out/.config
+          grep -q "CONFIG_TOUCHSCREEN_FT8006S_MI439=y" out/.config
+          grep -q "CONFIG_PRONTO_WLAN=y" out/.config
+          grep -q "CONFIG_KSU_SUSFS=y" out/.config
 
       - name: Compile kernel
         run: |
