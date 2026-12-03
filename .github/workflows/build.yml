@@ -58,6 +58,11 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s "$BAKASU_REF"
           sed -i 's/\$(CLANG_FLAGS)/--target=aarch64-linux-gnu/g' KernelSU/kernel/tools/code_generation/preinit_runner/preinit_runner.mk
 
+      - name: Integrate NoMount
+        run: |
+          cd "$RUNNER_TEMP/kernel"
+          curl -fsSL "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/master/kernel/setup.sh" | bash -
+
       - name: Apply SUSFS 4.19 patch
         run: |
           cd "$RUNNER_TEMP/kernel"
@@ -100,11 +105,12 @@ jobs:
             olddefconfig
 
           echo "=== Verifying KSU/SUSFS & Mi439 hardware config ==="
-          grep -E "CONFIG_KSU|CONFIG_KALLSYMS_ALL|CONFIG_INPUT_TOUCHSCREEN|CONFIG_TOUCHSCREEN_.*_MI439|CONFIG_PRONTO_WLAN" out/.config
+          grep -E "CONFIG_KSU|CONFIG_KALLSYMS_ALL|CONFIG_NOMOUNT|CONFIG_INPUT_TOUCHSCREEN|CONFIG_TOUCHSCREEN_.*_MI439|CONFIG_PRONTO_WLAN" out/.config
           grep -q "CONFIG_INPUT_TOUCHSCREEN=y" out/.config
           grep -q "CONFIG_TOUCHSCREEN_FT8006S_MI439=y" out/.config
           grep -q "CONFIG_PRONTO_WLAN=y" out/.config
           grep -q "CONFIG_KSU_SUSFS=y" out/.config
+          grep -q "CONFIG_NOMOUNT=y" out/.config
 
       - name: Compile kernel
         run: |
