@@ -99,6 +99,9 @@ jobs:
 
       - name: Compile kernel
         run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec /usr/bin/dtc -f "$@"\n' > "$RUNNER_TEMP/bin/dtc"
+          chmod +x "$RUNNER_TEMP/bin/dtc"
           cd "$RUNNER_TEMP/kernel"
           export PATH="$RUNNER_TEMP/clang/bin:$PATH"
           export CCACHE_DIR="$HOME/.ccache"
@@ -109,7 +112,7 @@ jobs:
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
             CC="ccache clang" LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            DTC_EXT="/usr/bin/dtc -f" \
+            DTC_EXT="$RUNNER_TEMP/bin/dtc" \
             Image.gz-dtb
           ccache -s
           file out/drivers/kernelsu/preinit/runner.elf | grep -q "ARM aarch64"
