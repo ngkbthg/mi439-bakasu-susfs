@@ -10,7 +10,7 @@ on:
       bakasu_ref:
         description: "BakaSU git ref (branch/tag/commit)"
         required: false
-        default: "main"
+        default: "7b65bde0710b5e7c6f755545cb15a4abd417f3a8"
 
 jobs:
   build:
@@ -19,7 +19,7 @@ jobs:
     env:
       KERNEL_REPO: https://github.com/LineageOS/android_kernel_xiaomi_msm8937.git
       KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
-      BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+      BAKASU_REF: ${{ inputs.bakasu_ref || '7b65bde0710b5e7c6f755545cb15a4abd417f3a8' }}
       SUSFS_PATCH_URL: https://raw.githubusercontent.com/fabiannabil1/susfs-4.19-nongki/main/patches/lge-sm8250-29902cf733dc/0002-susfs-v2.3.0-4.19.patch
       CLANG_REPO: https://github.com/bluegreensea/android_prebuilts_clang_kernel_linux-x86_clang-r563880c.git
 
@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ccache cpio curl flex \
+            bc bison build-essential ccache cpio device-tree-compiler curl flex \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             git libelf-dev libssl-dev python3 tar unzip zip zstd
 
@@ -95,7 +95,10 @@ jobs:
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            CLANG_FLAGS="--target=aarch64-linux-gnu" \
+            DTC_EXT=/usr/bin/dtc \
             Image.gz-dtb
+          file out/drivers/kernelsu/preinit/runner.elf | grep -q "ARM aarch64"
 
       - name: Package AnyKernel3 flashable zip
         run: |
