@@ -35,6 +35,14 @@ jobs:
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             git libelf-dev libssl-dev python3 tar unzip zip zstd
 
+      - name: Setup ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-mi439-${{ env.KERNEL_BRANCH }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-mi439-${{ env.KERNEL_BRANCH }}-
+
       - name: Download AOSP Clang r563880c
         run: |
           git clone --depth=1 "$CLANG_REPO" "$RUNNER_TEMP/clang"
@@ -93,11 +101,17 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/kernel"
           export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          export CCACHE_DIR="$HOME/.ccache"
+          export CCACHE_COMPILERCHECK=content
+          export CCACHE_SLOPPINESS=file_macro,time_macros,include_file_mtime,include_file_ctime
+          ccache -M 2G
+          ccache -z
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
-            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CC="ccache clang" LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             DTC_EXT="/usr/bin/dtc -f" \
             Image.gz-dtb
+          ccache -s
           file out/drivers/kernelsu/preinit/runner.elf | grep -q "ARM aarch64"
 
       - name: Package AnyKernel3 flashable zip
