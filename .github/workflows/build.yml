@@ -21,7 +21,7 @@ jobs:
       KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
       BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
       SUSFS_PATCH_URL: https://raw.githubusercontent.com/fabiannabil1/susfs-4.19-nongki/main/patches/lge-sm8250-29902cf733dc/0002-susfs-v2.3.0-4.19.patch
-      CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r563880c.tar.gz
+      CLANG_REPO: https://github.com/bluegreensea/android_prebuilts_clang_kernel_linux-x86_clang-r563880c.git
 
     steps:
       - name: Checkout builder repo
@@ -37,8 +37,7 @@ jobs:
 
       - name: Download AOSP Clang r563880c
         run: |
-          mkdir -p "$RUNNER_TEMP/clang"
-          curl -fsSL "$CLANG_URL" | tar -xz -C "$RUNNER_TEMP/clang"
+          git clone --depth=1 "$CLANG_REPO" "$RUNNER_TEMP/clang"
           "$RUNNER_TEMP/clang/bin/clang" --version
 
       - name: Clone kernel source (LineageOS/android_kernel_xiaomi_msm8937)
