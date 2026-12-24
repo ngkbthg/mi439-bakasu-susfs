@@ -3,29 +3,31 @@ name: Build Mi439 BakaSU + SUSFS Kernel
 on:
   workflow_dispatch:
     inputs:
-      kernel_branch:
-        description: "LineageOS msm8937 kernel branch"
+      release_tag:
+        description: "Optional GitHub Release tag (defaults to mi439-YYYYMMDD-HHMM)"
         required: false
-        default: "lineage-24.0"
-      bakasu_ref:
-        description: "BakaSU git ref (branch/tag/commit)"
-        required: false
-        default: "7b65bde0710b5e7c6f755545cb15a4abd417f3a8"
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
-      KERNEL_REPO: https://github.com/LineageOS/android_kernel_xiaomi_msm8937.git
-      KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
-      BAKASU_REF: ${{ inputs.bakasu_ref || '7b65bde0710b5e7c6f755545cb15a4abd417f3a8' }}
-      SUSFS_PATCH_URL: https://raw.githubusercontent.com/fabiannabil1/susfs-4.19-nongki/main/patches/lge-sm8250-29902cf733dc/0002-susfs-v2.3.0-4.19.patch
       CLANG_REPO: https://github.com/bluegreensea/android_prebuilts_clang_kernel_linux-x86_clang-r563880c.git
 
     steps:
-      - name: Checkout builder repo
+      - name: Checkout kernel source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Unshallow KernelSU submodule for version calculation
+        run: |
+          git -C KernelSU fetch --unshallow --tags 2>/dev/null || git -C KernelSU fetch --tags || true
 
       - name: Install build dependencies
         run: |
@@ -39,50 +41,17 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-mi439-${{ env.KERNEL_BRANCH }}-${{ github.run_id }}
+          key: ccache-mi439-4.19-${{ github.run_id }}
           restore-keys: |
-            ccache-mi439-${{ env.KERNEL_BRANCH }}-
+            ccache-mi439-4.19-
 
       - name: Download AOSP Clang r563880c
         run: |
           git clone --depth=1 "$CLANG_REPO" "$RUNNER_TEMP/clang"
           "$RUNNER_TEMP/clang/bin/clang" --version
 
-      - name: Clone kernel source (LineageOS/android_kernel_xiaomi_msm8937)
-        run: |
-          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$RUNNER_TEMP/kernel"
-
-      - name: Integrate BakaSU
-        run: |
-          cd "$RUNNER_TEMP/kernel"
-          curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s "$BAKASU_REF"
-          sed -i 's/\$(CLANG_FLAGS)/--target=aarch64-linux-gnu/g' KernelSU/kernel/tools/code_generation/preinit_runner/preinit_runner.mk
-
-      - name: Integrate NoMount
-        run: |
-          cd "$RUNNER_TEMP/kernel"
-          curl -fsSL "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/master/kernel/setup.sh" | bash -
-
-      - name: Apply SUSFS 4.19 patch
-        run: |
-          cd "$RUNNER_TEMP/kernel"
-          curl -fsSL "$SUSFS_PATCH_URL" -o "$RUNNER_TEMP/susfs.patch"
-          python3 -c '
-          import re
-          p = open("'"$RUNNER_TEMP"'/susfs.patch").read()
-          p = re.sub(r"diff --git a/fs/proc/cmdline\.c b/fs/proc/cmdline\.c\n.*?(?=diff --git |\Z)", "", p, flags=re.S)
-          open("'"$RUNNER_TEMP"'/susfs-filtered.patch", "w").write(p)
-          '
-          patch -p1 --no-backup-if-mismatch -N < "$RUNNER_TEMP/susfs-filtered.patch" || {
-            echo "=== Failed hunks (.rej) ==="
-            find . -name '*.rej' -exec head -n 80 {} +
-            exit 1
-          }
-          patch -p1 --no-backup-if-mismatch -N < "$GITHUB_WORKSPACE/patches/mi439-susfs-cmdline.patch"
-
       - name: Configure kernel (mi439 + BakaSU + SUSFS)
         run: |
-          cd "$RUNNER_TEMP/kernel"
           export PATH="$RUNNER_TEMP/clang/bin:$PATH"
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=0 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
@@ -109,7 +78,9 @@ jobs:
           grep -q "CONFIG_INPUT_TOUCHSCREEN=y" out/.config
           grep -q "CONFIG_TOUCHSCREEN_FT8006S_MI439=y" out/.config
           grep -q "CONFIG_PRONTO_WLAN=y" out/.config
+          grep -q "CONFIG_KSU=y" out/.config
           grep -q "CONFIG_KSU_SUSFS=y" out/.config
+          grep -q "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y" out/.config
           grep -q "CONFIG_NOMOUNT=y" out/.config
 
       - name: Compile kernel
@@ -117,7 +88,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\nexec /usr/bin/dtc -f "$@"\n' > "$RUNNER_TEMP/bin/dtc"
           chmod +x "$RUNNER_TEMP/bin/dtc"
-          cd "$RUNNER_TEMP/kernel"
           export PATH="$RUNNER_TEMP/clang/bin:$PATH"
           export CCACHE_DIR="$HOME/.ccache"
           export CCACHE_COMPILERCHECK=content
@@ -139,11 +109,25 @@ jobs:
                  "$RUNNER_TEMP/AnyKernel3/modules" "$RUNNER_TEMP/AnyKernel3/patch" \
                  "$RUNNER_TEMP/AnyKernel3/ramdisk"
           cp "$GITHUB_WORKSPACE/anykernel/anykernel.sh" "$RUNNER_TEMP/AnyKernel3/anykernel.sh"
-          cp "$RUNNER_TEMP/kernel/out/arch/arm64/boot/Image.gz-dtb" "$RUNNER_TEMP/AnyKernel3/"
-          ZIP_NAME="Mi439-BakaSU-SUSFS-$(date +%Y%m%d-%H%M).zip"
+          cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image.gz-dtb" "$RUNNER_TEMP/AnyKernel3/"
+          STAMP="$(date -u +%Y%m%d-%H%M)"
+          ZIP_NAME="Mi439-BakaSU-SUSFS-${STAMP}.zip"
+          RELEASE_TAG="${{ inputs.release_tag }}"
+          if [ -z "$RELEASE_TAG" ]; then
+            RELEASE_TAG="mi439-${STAMP}"
+          fi
+          BAKASU_VER="$(git -C "$GITHUB_WORKSPACE/KernelSU" describe --tags --always 2>/dev/null || git -C "$GITHUB_WORKSPACE/KernelSU" rev-parse --short HEAD)"
+          SUSFS_VER="$(grep -E '^#define SUSFS_VERSION' "$GITHUB_WORKSPACE/include/linux/susfs.h" | awk '{print $3}' | tr -d '"')"
+          NOMOUNT_SHA="$(git -C "$GITHUB_WORKSPACE/NoMount" rev-parse --short HEAD)"
           cd "$RUNNER_TEMP/AnyKernel3"
           zip -r9 "$GITHUB_WORKSPACE/$ZIP_NAME" . -x "*.git*"
-          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+          {
+            echo "ZIP_NAME=$ZIP_NAME"
+            echo "RELEASE_TAG=$RELEASE_TAG"
+            echo "BAKASU_VER=$BAKASU_VER"
+            echo "SUSFS_VER=$SUSFS_VER"
+            echo "NOMOUNT_SHA=$NOMOUNT_SHA"
+          } >> "$GITHUB_ENV"
 
       - name: Upload flashable zip artifact
         uses: actions/upload-artifact@v4
@@ -151,3 +135,22 @@ jobs:
           name: Mi439-BakaSU-SUSFS-Kernel
           path: ${{ env.ZIP_NAME }}
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA256="$(sha256sum "$GITHUB_WORKSPACE/$ZIP_NAME" | awk '{print $1}')"
+          NOTES=$(cat <<EOF
+          Xiaomi Mi439 (Redmi 8A) AnyKernel3 flashable kernel.
+
+          - **Kernel:** Linux 4.19.325 (LineageOS \`android_kernel_xiaomi_msm8937\` \`lineage-24.0\`)
+          - **BakaSU:** \`${BAKASU_VER}\`
+          - **SUSFS:** \`${SUSFS_VER}\` (Non-GKI 4.19)
+          - **NoMount:** \`${NOMOUNT_SHA}\`
+          - **SHA256:** \`${SHA256}\`
+          EOF
+          )
+          gh release create "$RELEASE_TAG" "$GITHUB_WORKSPACE/$ZIP_NAME" \
+            --title "Mi439 BakaSU + SUSFS ($RELEASE_TAG)" \
+            --notes "$NOTES"
