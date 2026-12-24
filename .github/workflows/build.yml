@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
-      CLANG_REPO: https://github.com/bluegreensea/android_prebuilts_clang_kernel_linux-x86_clang-r563880c.git
+      CLANG_REPO: https://github.com/realahnet/clang-r563880c.git
 
     steps:
       - name: Checkout kernel source
